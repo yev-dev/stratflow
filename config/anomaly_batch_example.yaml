@@ -1,0 +1,40 @@
+# Run with: stratflow_batch --jobs config/anomaly_batch_example.yaml
+# Default LLM narration is off; all numeric results work without Ollama.
+jobs:
+  - id: hourly_weekly_pattern
+    template: hourly_contextual
+    demo_case: hourly_contextual
+    n: 1200
+    validate_synthetic_labels: true
+  - id: fx_spot_bad_ticks
+    template: fx_spot
+    demo_case: fx_spot
+    validate_synthetic_labels: true
+  - id: fx_vol_regime
+    template: fx_volatility
+    demo_case: fx_vol
+    validate_synthetic_labels: true
+  - id: equity_dislocations
+    template: equity_prices
+    demo_case: equity
+    validate_synthetic_labels: true
+  - id: equity_vol_regime
+    template: equity_volatility
+    demo_case: equity_vol
+    validate_synthetic_labels: true
+  - id: bond_bad_marks
+    template: bond_prices
+    demo_case: bond
+    validate_synthetic_labels: true
+  - id: equity_vs_sp500_index
+    template: equity_proxy_index
+    demo_case: equity_proxy
+    n: 800
+    proxy_names: [SP500]
+    validate_synthetic_labels: true
+  - id: equity_vs_index_basket
+    template: equity_proxy_basket
+    demo_case: equity_proxy
+    n: 800
+    proxy_names: [SP500, TECH, SECTOR]
+    validate_synthetic_labels: true

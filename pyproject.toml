@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stratflow"
+version = "0.25.0"
+description = "Unified production and research workspace with horizontal tabs and provider-aware LiteLLM"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+license = {text = "MIT"}
+authors = [{name = "stratflow contributors"}]
+
+# One authoritative, unpinned dependency list. pip resolves compatible versions
+# on each target Python 3.11 OS (Windows, macOS or Linux).
+# Required packages are maintained only in requirements.in (PEP 621 dynamic field).
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+# Keep the groups focused: extras add features but never re-list core packages.
+dev = ["pytest", "pytest-cov", "ruff", "packaging", "pip-tools>=7"]
+notebooks = ["jupyterlab", "ipykernel", "nbformat", "nbclient", "ipywidgets"]
+excel = ["xlwings; sys_platform == 'win32' or sys_platform == 'darwin'", "XlsxWriter"]  # desktop Excel integration; see excel/README.md
+reporting = ["markdown-it-py", "nbformat", "nbclient", "ipykernel", "Pillow"]
+market_data = ["yfinance"]
+# RL is opt-in: Stable-Baselines3 installs a compatible PyTorch dependency.
+rl = ["gymnasium", "stable-baselines3"]
+corporate_proxy = ["px-proxy"]
+
+[project.scripts]
+stratflow = "stratflow.cli:main"
+stratflow_batch = "stratflow.anomaly_rag.batch:main"
+stratflow_rl = "stratflow.rl.cli:main"
+stratflow_agents = "stratflow.llm_agents.cli:main"
+stratflow_construct = "stratflow.services.construction_cli:main"
+stratflow_excel = "stratflow.excel.cli:main"
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.in"]}
+
+[tool.setuptools.packages.find]
+where = ["src", "plugins/document_intelligence/src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "integration: front-to-back construction and persistence integration tests",
+    "deterministic: deterministic construction mode tests",
+    "llm: LLM construction mode tests",
+    "rl: RL construction mode tests",
+    "ollama: opt-in tests requiring a reachable local Ollama model",
+    "slow: tests that perform live external model calls",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.setuptools.package-data]
+"stratflow" = ["config/*.yaml", "llm_config/*.yaml"]
+"stratflow.excel" = ["assets/*.xlsx", "assets/*.bas", "assets/*.md"]

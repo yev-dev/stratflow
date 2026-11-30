@@ -1,0 +1,9 @@
+# Portable Conda bootstrap for Windows, macOS and Linux.
+# Only Python is managed by Conda; pip resolves all stratflow packages.
+# Do not duplicate application dependencies here.
+name: strat_flow
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip

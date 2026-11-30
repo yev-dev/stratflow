@@ -1,0 +1,122 @@
+name: Build, test and release StratFlow
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      LITELLM_LOCAL_MODEL_COST_MAP: 'True'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Identify the native lock directory
+        id: native
+        shell: python
+        run: |
+          import os
+          import sys
+          sys.path.insert(0, os.getcwd())
+          from scripts.dependencies import target
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"target={target()}", file=out)
+      - run: python scripts/dependencies.py deps-compile
+      - run: python scripts/dependencies.py install
+      - run: python -m pip check
+      - run: stratflow --help
+      - run: python scripts/dependencies.py deps-compile-dev
+      - run: python scripts/dependencies.py install-dev
+      - run: python -m pip check
+      - run: python -m pytest -q
+      - name: Build package from source distribution
+        run: python -m build --outdir packages
+      - name: Install and smoke-test the built wheel
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess, sys, tempfile
+          wheel, = Path("packages").glob("*.whl")
+          subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps",
+                          "--force-reinstall", str(wheel)], check=True)
+          with tempfile.TemporaryDirectory() as cwd:
+              for command in ("stratflow", "stratflow_construct", "stratflow_rl", "stratflow_batch"):
+                  subprocess.run([command, "--help"], cwd=cwd, check=True)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.native.outputs.target }}
+          path: requirements/${{ steps.native.outputs.target }}/*.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: packages
+          path: packages/*
+          if-no-files-found: error
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: assets
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-py311'
+          path: requirements
+      - name: Verify the release version and assemble the application
+        shell: python
+        run: |
+          import os, shutil, subprocess, sys, tomllib
+          from pathlib import Path
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          if os.environ["TAG"] != f"v{version}":
+              sys.exit("The tag must match the version in pyproject.toml.")
+          for pattern in ("windows-*-py311", "linux-*-py311", "macos-*-py311"):
+              folder, = Path("requirements").glob(pattern)
+              for name in ("requirements.txt", "requirements-dev.txt"):
+                  if not (folder / name).is_file():
+                      sys.exit(f"Missing {folder / name}")
+          subprocess.run([sys.executable, "scripts/package_project.py"], check=True)
+          shutil.move("../stratflow.zip", f"assets/StratFlow_complete_v{version}.zip")
+      - name: Publish GitHub Release with tested packages and application ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --json isDraft --jq '.isDraft' > "$RUNNER_TEMP/release-state"; then
+            if [[ "$(cat "$RUNNER_TEMP/release-state")" == false ]]; then
+              echo "This tag already has a published release."
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --verify-tag --draft --generate-notes --title "StratFlow $TAG"
+          fi
+          gh release upload "$TAG" assets/* --clobber
+          gh release edit "$TAG" --draft=false

@@ -1,0 +1,5 @@
+# UAT is opt-in: configure endpoints and credentials before enabling AI.
+llm:
+  enabled: false
+rag:
+  top_k: 8

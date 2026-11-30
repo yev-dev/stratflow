@@ -1,0 +1,15 @@
+# Local development defaults. Values override config/base.yaml.
+llm:
+  provider: ollama
+  enabled: false
+  model: ollama_chat/llama3.2
+  api_base: http://localhost:11434
+  # Dev: the Ollama model runs with one direct LiteLLM call by default.
+  model_profiles:
+    ollama:
+      ollama_chat/llama3.2:
+        client_type: standard
+
+# Time-Series Construction uses the chosen LiteLLM model in development.
+construction:
+  llm_context_enabled: true

@@ -1,0 +1,4 @@
+screening: [statistical, ml, vector, rag]
+source_selection: [priority, best_quality]
+gap_filling: [forward_fill, linear, time, rolling_median, kalman, random_forest, proxy_direct, proxy_scaled, rl]
+final_review: [approve, reject]

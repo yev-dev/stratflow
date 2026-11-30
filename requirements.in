@@ -1,0 +1,23 @@
+# StratFlow application runtime dependencies — Python 3.11, Windows/macOS/Linux.
+# Source of truth for setuptools dynamic project dependencies and pip-compile.
+# Do NOT add OS-specific libraries without a PEP 508 platform marker.
+numpy
+pandas
+scipy
+scikit-learn
+qdrant-client
+langgraph
+langgraph-checkpoint-sqlite
+litellm
+streamlit>=1.55,<2
+seaborn
+matplotlib
+PyYAML
+pypdf
+plotly
+python-dotenv
+python-docx
+reportlab
+Jinja2
+xlsxwriter
+httpx

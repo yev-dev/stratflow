@@ -1,0 +1,15 @@
+# Data/research profile: overrides only the selected client settings.
+# Other model entries continue to inherit from base.yaml.
+llm:
+  enabled: false
+  model_profiles:
+    ollama:
+      ollama_chat/llama3.2:
+        client_type: batched
+        batch_context_chars: 3000
+    deepseek:
+      deepseek/deepseek-chat:
+        client_type: budgeted
+        budget_max_calls: 3
+rag:
+  top_k: 8

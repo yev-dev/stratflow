@@ -1,0 +1,66 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Test, lint, coverage and type-check caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyre/
+.pytype/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+
+# Packaging and build output
+*.egg-info/
+.eggs/
+*.egg
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+dist/
+build/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Local databases and generated reports
+data/*.sqlite3
+data/*.sqlite
+data/*.db
+reports/
+logs/
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+
+# Local runtime/output files
+*.log
+*.tmp
+*.bak
+
+

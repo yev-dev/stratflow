@@ -1,0 +1,203 @@
+# Shared defaults for CLI, library and Streamlit. CLI/UI inputs override these.
+anomaly:
+  detector: statistical
+  vector_backend: numpy
+  ml_algorithm: isolation_forest
+  window_size: 30
+  neighbors: 5
+  contamination: 0.02
+  train_fraction: 0.60
+  calibration_fraction: 0.20
+  llm_enabled: false
+  llm_model: ollama_chat/llama3.2
+  llm_api_base: http://localhost:11434
+  llm_client_mode: standard
+  llm_max_context_chars: 12000
+  llm_batch_context_chars: 3000
+  gap_fill_enabled: false
+  gap_method: forward_fill
+  gap_allow_lookahead: false
+  vector_embedding_mode: numeric
+  embedding_model: ollama/nomic-embed-text
+  embedding_api_base: http://localhost:11434
+
+llm:
+  provider: ollama
+  # GitHub and github_proxied use LiteLLM github_copilot/MODEL with OAuth login.
+  # DeepSeek uses provider deepseek with DEEPSEEK_TOKEN from ~/stratflow/.env.
+  # Tokens are intentionally NOT stored in this file.
+  proxy_mode: none   # none | px
+  px_local_url: http://127.0.0.1:3128
+  px_auto_start: false
+  # px_upstream_proxy: corporate-proxy.example:8080
+  enabled: false
+  model: ollama_chat/llama3.2
+  api_base: http://localhost:11434
+  # Effective client selected from model_profiles; default for unlisted IDs:
+  mode: standard
+  default_mode: standard
+  # Per-model client selection. Other settings can also be overridden per model.
+  # Every model is invoked through LiteLLM, regardless of its client_type.
+  # Profile YAML (dev/data/uat/prod) deep-merges these entries.
+  model_profiles:
+    ollama:
+      ollama_chat/llama3.2:
+        client_type: standard  # one LiteLLM call; no stratflow rate/call cap
+    deepseek:
+      deepseek/deepseek-chat:
+        client_type: budgeted
+        budget_max_calls: 5
+        budget_min_interval_seconds: 3.0
+    github:
+      github_copilot/gpt-5-mini:
+        client_type: budgeted
+        budget_max_calls: 4
+    github_proxied:
+      github_copilot/gpt-5-mini:
+        client_type: budgeted
+        budget_max_calls: 4
+    openai:
+      openai/gpt-4o-mini:
+        client_type: batched
+    anthropic:
+      anthropic/claude-sonnet-4-5:
+        client_type: budgeted
+    azure:
+      azure/gpt-4o-mini:
+        client_type: budgeted
+  timeout: 30
+  max_tokens: 350
+  max_context_chars: 12000
+  batch_context_chars: 3000
+  # Mode 'budgeted': no fan-out; wait between calls and cap map/reduce.
+  budget_max_calls: 5
+  budget_max_segments: 3
+  budget_min_interval_seconds: 3.0
+  budget_max_retries: 2
+  budget_max_retry_wait_seconds: 30.0
+
+embedding:
+  provider: litellm
+  model: ollama/nomic-embed-text
+  api_base: http://localhost:11434
+  batch_size: 16
+  timeout: 60
+
+gap_filling:
+  enabled: false
+  method: forward_fill
+  allow_lookahead: false
+  window: 10
+  kalman_process_var: 0.0001
+  kalman_measurement_var: 0.01
+  min_training_rows: 20
+
+database:
+  backend: sqlite
+  sqlite_path: data/stratflow.sqlite3
+
+rag:
+  sqlite_path: data/insights.sqlite3
+  top_k: 5
+  chunk_size: 1100
+  chunk_overlap: 150
+  max_upload_mb: 15
+  max_chunks_per_document: 1000
+  retrieval_mode: summary_first  # or full_scan; optional dashboard override
+  summary_top_n: 5              # document summaries shortlisted via SQLite + NumPy
+  full_text_backend: sqlite     # sqlite or qdrant; full chunks embedded on first search
+  qdrant_url: null              # if null, use persistent local Qdrant path
+  qdrant_path: data/qdrant_documents
+  qdrant_collection_prefix: stratflow_document_passages
+
+market_data:
+  provider: local   # local (offline SQLite) or yahoo (yfinance, research use)
+  max_tickers: 12
+  max_history_days: 3650
+  default_interval: 1d
+
+monitoring:
+  min_observations: 50
+  psi_bins: 10
+  psi_warning: 0.2
+  ks_alpha: 0.01
+  missing_rate_delta_warning: 0.03
+  anomaly_rate_ratio_warning: 2.0
+  embedding_centroid_shift_warning: 0.5
+
+# RL is opt-in; statistical/ML detection requires no LLM or vector database.
+rl:
+  anomaly_method: statistical   # none / statistical / ml / vector / rag / proxy_rag
+  policy_path: data/rl_bandit_policy.json
+  retrospective: false
+  alpha: 0.25
+  exploration: 0.30
+
+# These switches affect time-series construction only. Other tabs keep their
+# independent anomaly/LLM functionality. Numerical methods run without an LLM.
+construction:
+  rl_enabled: false
+  anomaly_enabled: true
+  anomaly_method: statistical
+  rag_anomaly_enabled: true
+  llm_context_enabled: false
+  react_enabled: true
+  max_agent_steps: 3
+  default_agent_template: construction_review
+  multi_series_join: outer
+  workflow_mode: deterministic   # deterministic | llm | rl
+  default_asset_class: EQUITY
+  # Transparent source-ranking heuristics (not an accuracy estimate).
+  # These weights can be overridden per dev/data/uat/prod profile.
+  asset_quality_weights:
+    EQUITY: {missing: 0.55, stale: 0.20, anomaly: 0.25}
+    FXSPOT: {missing: 0.40, stale: 0.35, anomaly: 0.25}
+    CREDIT: {missing: 0.50, stale: 0.30, anomaly: 0.20}
+    GOV_BONDS: {missing: 0.45, stale: 0.25, anomaly: 0.30}
+
+agent_templates:
+  library_path: llm_config/agent_templates.yaml
+  max_rendered_chars: 12000
+
+# Rotating, redacted runtime logs in ~/stratflow/logs/; safe to use on Windows/Unix.
+logging:
+  enabled: true
+  directory: logs
+  level: INFO
+  max_bytes: 2000000
+  backup_count: 5
+  # Only enable when local application logs may be shared with the current user.
+  allow_app_log_download: false
+
+# Four quantitative workspaces + Tools. Optional advanced pages (Document Intelligence,
+# Agents & workflows, Tools and diagnostics) may be listed here to activate them.
+# Pages render as horizontal Streamlit tabs (on_change=rerun).
+# Only the active page runs; all pages receive the same sidebar-selected LLM.
+dashboard:
+  default_tab: Time-Series Construction
+  enabled_tabs:
+    - Time-Series Construction
+    - Research & Experimentation
+    - Model Evaluation
+    - Anomaly Detection
+    - Document Intelligence
+    - Tools
+  # Set false to hide a tab while retaining its position above.
+  tab_visibility:
+    Time-Series Construction: true
+    Research & Experimentation: true
+    Model Evaluation: true
+    Anomaly Detection: true
+    Document Intelligence: true
+    Tools: true
+  show_llm_sanity_check: true
+  sanity_max_tokens: 80
+
+# Local developer tools. IMPORTANT: enable Jupyter only when the Streamlit
+# dashboard is bound to 127.0.0.1 on a trusted personal workstation.
+# Jupyter executes arbitrary Python and can access the active environment.
+tools:
+  jupyter_launch_enabled: false
+  # Empty = source checkout notebooks/ directory, else ~/stratflow/notebooks.
+  jupyter_root: ""
+  jupyter_port: 0  # 0 = allocate a free loopback port

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #f4f7fb; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.window { width: 1180px; margin: 40px; border-radius: 14px; overflow: hidden; box-shadow: 0 16px 50px rgba(15,23,42,.22); background: #0b1220; }
+.titlebar { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 18px; background: #172033; color: #cbd5e1; font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+.dot { width: 12px; height: 12px; border-radius: 50%; }
+.red { background: #ff5f57; } .yellow { background: #febc2e; } .green { background: #28c840; }
+.title { margin-left: 12px; }
+pre { margin: 0; padding: 28px 32px 36px; color: #d9e4f5; font-size: 18px; line-height: 1.55; white-space: pre-wrap; }
+.prompt { color: #7dd3fc; } .command { color: #f8fafc; } .muted { color: #94a3b8; } .accent { color: #86efac; }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span><span class="title">strat_flow — stratflow_construct</span></div>
+  <pre><span class="prompt">(strat_flow) $</span> <span class="command">stratflow_construct start --help</span>
+
+usage: stratflow_construct start [-h] --asset ASSET
+  [--description DESCRIPTION]
+  [--asset-class {EQUITY,FXSPOT,CREDIT,GOV_BONDS}]
+  [--mode {deterministic,llm,rl}] [--agent AGENT]
+  --file SOURCE=PATH
+  [--detector {statistical,ml,vector,rag}]
+  [--prompt-id PROMPT_ID] [--prompt PROMPT]
+  [--params-json PARAMS_JSON]
+  [--selection-goal {quality,fewest_gaps,stability}]
+  [--source-count SOURCE_COUNT] [--advise]
+
+<span class="accent">options:</span>
+  --asset ASSET
+  --description DESCRIPTION   Optional workflow purpose or review context
+  --asset-class ...           EQUITY, FXSPOT, CREDIT or GOV_BONDS
+  --mode ...                 deterministic, llm or rl
+  --agent AGENT              Registered construction specialist
+  --file SOURCE=PATH         Source name and CSV path; repeat per vendor
+  --detector ...             statistical, ml, vector or rag
+  --prompt-id PROMPT_ID      Construction playbook key
+  --prompt PROMPT            Custom advisory instruction
+  --selection-goal ...       quality, fewest_gaps or stability
+  --source-count SOURCE_COUNT
+  --advise                   Record a stage-1 suggestion after screening
+
+<span class="muted">The dashboard and CLI call the same persisted, two-gate workflow.</span></pre>
+</div>
+</body>
+</html>

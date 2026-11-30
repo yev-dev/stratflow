@@ -1,0 +1,111 @@
+# Parameter-controlled anomaly investigations. These are research defaults, not
+# pre-approved production settings. Validate by instrument and sampling frequency.
+hourly_contextual:
+  title: Hourly contextual anomaly (168-hour window)
+  description: Compare a target hour with the shape of similar past weeks.
+  parameters:
+    window_size: 168
+    metric_type: contextual
+    z_score_threshold: 3.0
+    top_k_similar_windows: 4
+    temporal_weighting: exponential_decay(half_life=24h)
+  instruction: >-
+    Compare each incoming target subsequence with retrieved historical windows.
+    Highlight dislocations, seasonality and unusual contextual shape. Explain
+    nearest neighbours and require independent data-quality confirmation.
+fx_spot:
+  title: FX spot return outliers
+  description: Short-term FX bad-tick research with robust weekly-context retrieval.
+  parameters:
+    window_size: 30
+    metric_type: contextual
+    z_score_threshold: 3.0
+    top_k_similar_windows: 4
+    temporal_weighting: none
+  instruction: >-
+    Examine unusual FX log-return subsequences, reversals, holiday liquidity
+    and possible stale/vendor quotes. Do not infer a genuine market event
+    without independent venue and timestamp evidence.
+fx_volatility:
+  title: FX implied-volatility quote dislocations
+  description: Spot discontinuities and shape changes in FX volatility differences.
+  parameters:
+    window_size: 30
+    metric_type: collective
+    z_score_threshold: 2.8
+    top_k_similar_windows: 5
+    temporal_weighting: exponential_decay(half_life=10d)
+  instruction: >-
+    Compare level, dispersion and recent trend in ATM vol changes against
+    historical analogues; consider market regime shifts and expiry effects.
+equity_prices:
+  title: Equity return anomalies
+  description: Research unusual equity returns relative to similar historical patterns.
+  parameters:
+    window_size: 25
+    metric_type: contextual
+    z_score_threshold: 3.0
+    top_k_similar_windows: 4
+    temporal_weighting: none
+  instruction: >-
+    Distinguish bad prices from corporate actions, earnings announcements and
+    real market jumps. Validate adjusted-price conventions before remediation.
+equity_volatility:
+  title: Equity volatility regime changes
+  description: Compare distributional changes over windows rather than single levels.
+  parameters:
+    window_size: 30
+    metric_type: collective
+    z_score_threshold: 2.7
+    top_k_similar_windows: 5
+    temporal_weighting: none
+  instruction: >-
+    Examine broad implied-volatility changes, event risk and clustering of
+    unusual quotes. A regime shift is not automatically a data error.
+bond_prices:
+  title: Bond price dislocations
+  description: Detect unusual price-difference patterns in fixed-income time series.
+  parameters:
+    window_size: 25
+    metric_type: point
+    z_score_threshold: 3.0
+    top_k_similar_windows: 4
+    temporal_weighting: none
+  instruction: >-
+    Inspect unusual bond-price changes and investigate accrued interest,
+    stale marks, illiquidity, duration and yield conventions as potential causes.
+equity_proxy_index:
+  title: Equity versus one market index (proxy RAG)
+  description: Flag unexpected stock moves after removing the market-index component.
+  parameters:
+    window_size: 20
+    metric_type: point
+    z_score_threshold: 3.0
+    top_k_similar_windows: 4
+    temporal_weighting: none
+    proxy_mode: single
+    proxy_weights: SP500=1.0
+  instruction: >-
+    Treat SP500 as the index proxy for this stock. Compare the equity log
+    return against the expected return from a training-only index beta.
+    Retrieve past windows of proxy-adjusted residuals. Flag idiosyncratic
+    deviations, not broad moves that are explained by the index. Consider
+    earnings, dividends, corporate actions, and stale or mismatched index quotes.
+equity_proxy_basket:
+  title: Equity versus weighted index basket (proxy RAG)
+  description: Benchmark stock returns against a weighted market, tech and sector basket.
+  parameters:
+    window_size: 20
+    metric_type: point
+    z_score_threshold: 3.0
+    top_k_similar_windows: 4
+    temporal_weighting: none
+    proxy_mode: basket
+    proxy_weights: SP500=0.50,TECH=0.35,SECTOR=0.15
+  instruction: >-
+    Combine SP500, TECH and SECTOR index return proxies using the stated
+    weights, estimate historical stock beta from training data only, then
+    retrieve the nearest historical residual windows. Compare the target
+    stock to the expected basket-driven move, identify unusually large
+    unexplained differences and validate proxy coverage, factor drift and
+    corporate actions. A common market jump is not a bad stock tick.

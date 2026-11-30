@@ -1,0 +1,4 @@
+include requirements.in
+recursive-include config *.yaml
+recursive-include llm_config *.yaml
+recursive-include excel *.md *.xlsx *.bas
