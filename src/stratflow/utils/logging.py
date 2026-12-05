@@ -5,6 +5,7 @@ No root-logger changes; avoids logging untrusted document/market-data contents.
 from __future__ import annotations
 
 import logging
+import os
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,7 @@ def configure_logging(settings: Any = None) -> dict[str, Path]:
             handler.close()
         handler = RotatingFileHandler(
             path, maxBytes=max_bytes, backupCount=backup_count,
-            encoding="utf-8", delay=True,
+            encoding="utf-8", delay=False,
         )
         handler._stratflow_managed = True
         handler.setFormatter(logging.Formatter(
@@ -51,4 +52,16 @@ def configure_logging(settings: Any = None) -> dict[str, Path]:
             if name == "app" else "%(message)s"
         ))
         logger.addHandler(handler)
+    if os.getenv("STRATFLOW_DEBUG_LLM") == "1":
+        for logger_name in ("stratflow.app", "stratflow.trace"):
+            logger = logging.getLogger(logger_name)
+            if not any(getattr(h, "_stratflow_terminal", False) for h in logger.handlers):
+                stream = logging.StreamHandler()
+                stream._stratflow_terminal = True
+                stream.setFormatter(logging.Formatter(
+                    "STRATFLOW_TRACE %(message)s"
+                    if logger_name == "stratflow.trace"
+                    else "STRATFLOW_APP %(message)s"
+                ))
+                logger.addHandler(stream)
     return files

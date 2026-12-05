@@ -24,7 +24,6 @@ _PROVIDER_POLICIES = {
     "azure": LiteLLMProviderPolicy(),
     "deepseek": LiteLLMProviderPolicy(),
     "github": LiteLLMProviderPolicy(uses_oauth_transport=True),
-    "github_proxied": LiteLLMProviderPolicy(uses_oauth_transport=True),
     "custom": LiteLLMProviderPolicy(),
 }
 
@@ -88,7 +87,8 @@ def completion_params(settings: Any, request: Any, messages: list[dict[str, str]
         params["api_base"] = settings.api_base
     if request.response_format is not None:
         params["response_format"] = request.response_format
-    if (credential and settings.provider != "ollama"
+    forward_api_token = getattr(settings, "forward_api_token", None)
+    if (credential and forward_api_token
             and not provider_policy(settings.provider).uses_oauth_transport):
         params["api_key"] = credential
     if _uses_completion_token_parameter(settings.model):

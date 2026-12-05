@@ -9,13 +9,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from stratflow.clients.models import _DEFAULT_MODELS, list_ollama_models
+from stratflow.clients.models import list_ollama_models
+from stratflow.clients.model_catalogue import ModelCatalogue
 from stratflow.clients.provider_auth import PROVIDERS
 
 _PREFIX = {
     "ollama": ("ollama_chat/", "ollama/"),
     "github": ("github_copilot/",),
-    "github_proxied": ("github_copilot/",),
     "openai": ("openai/",),
     "anthropic": ("anthropic/",),
     "azure": ("azure/",),
@@ -32,8 +32,8 @@ def models_for_provider(provider: str, settings: Any, *, discover_ollama: bool =
     """
     if provider not in PROVIDERS:
         raise ValueError(f"Unknown provider: {provider}")
-    candidates: set[str] = {_DEFAULT_MODELS[provider]}
-    candidates.update(settings.model_profiles.get(provider, {}))
+    configured_catalog = getattr(settings, "model_catalog", {}).get(provider, [])
+    candidates: set[str] = set(configured_catalog)
     candidates.discard("*")
     if settings.provider == provider:
         candidates.add(settings.model)
@@ -75,7 +75,7 @@ def _copilot_models(provider, token, settings, *, kind):
     from stratflow.clients.provider_auth import litellm_transport
     from pathlib import Path
     import os
-    route = replace(settings, provider=provider, proxy_mode="px" if provider == "github_proxied" else "none")
+    route = replace(settings, provider=provider, proxy_mode="none")
     with litellm_transport(route, github_token=token):
         auth = Authenticator()
         if not Path(auth.access_token_file).is_file():
@@ -91,50 +91,68 @@ def _copilot_models(provider, token, settings, *, kind):
                             (row.get("supported_endpoints") or ["/chat/completions"]))})
 
 
-def discover_chat_models(provider, api_base, token, settings):
-    """List account-visible models where supported. Never follow redirects with a key."""
+def discover_chat_models(provider, api_base, token, settings, *, refresh: bool = False):
+    """Cache-first chat model discovery; remote probing occurs only on miss/refresh."""
+    catalogue = ModelCatalogue()
+    if not refresh:
+        cached = catalogue.get(provider, api_base, "chat", token)
+        if cached is not None:
+            return list(cached)
+    discovered: list[str] = []
     import httpx
 
     try:
         if provider == "ollama":
-            return list_ollama_models(api_base or "http://localhost:11434")
-        if provider in {"github", "github_proxied"}:
-            return _copilot_models(provider, token, settings, kind="chat")
-        endpoints = {
-            "openai": "https://api.openai.com/v1/models",
-            "deepseek": "https://api.deepseek.com/models",
-            "anthropic": "https://api.anthropic.com/v1/models",
-        }
-        if api_base and provider in endpoints:
-            # Only list at the endpoint where the inference client will use the key.
-            if api_base.rstrip("/") != endpoints[provider].rsplit("/models", 1)[0]:
-                return []
-        if provider not in endpoints or not token:
-            return []
-        headers = ({"x-api-key": token, "anthropic-version": "2023-06-01"}
-                   if provider == "anthropic" else {"Authorization": f"Bearer {token}"})
-        models = set()
-        params = {"limit": 1000} if provider == "anthropic" else {}
-        with httpx.Client(timeout=3.0, follow_redirects=False) as client:
-            for _ in range(10):
-                response = client.get(endpoints[provider], headers=headers, params=params)
-                response.raise_for_status()
-                data = response.json()
-                for row in data["data"]:
-                    models.add(f"{provider}/{row['id']}")
-                if provider != "anthropic" or not data.get("has_more"):
-                    break
-                params["after_id"] = data["last_id"]
-        if provider == "openai":
-            # The endpoint also advertises image, audio and embedding models.
-            models.intersection_update(models_for_provider(provider, settings))
-        return sorted(models)
+            discovered = list_ollama_models(api_base or "http://localhost:11434")
+        elif provider == "github":
+            discovered = _copilot_models(provider, token, settings, kind="chat")
+        else:
+            endpoints = {
+             "openai": "https://api.openai.com/v1/models",
+             "deepseek": "https://api.deepseek.com/models",
+             "anthropic": "https://api.anthropic.com/v1/models",
+            }
+            if api_base and provider in endpoints:
+             # Only list at the endpoint where the inference client will use the key.
+                if api_base.rstrip("/") != endpoints[provider].rsplit("/models", 1)[0]:
+                    discovered = []
+            if provider not in endpoints or not token:
+                discovered = []
+            elif discovered == []:
+                headers = ({"x-api-key": token, "anthropic-version": "2023-06-01"}
+                    if provider == "anthropic" else {"Authorization": f"Bearer {token}"})
+                models = set()
+                params = {"limit": 1000} if provider == "anthropic" else {}
+                with httpx.Client(timeout=3.0, follow_redirects=False) as client:
+                    for _ in range(10):
+                        response = client.get(endpoints[provider], headers=headers, params=params)
+                        response.raise_for_status()
+                        data = response.json()
+                        for row in data["data"]:
+                            models.add(f"{provider}/{row['id']}")
+                        if provider != "anthropic" or not data.get("has_more"):
+                            break
+                        params["after_id"] = data["last_id"]
+                if provider == "openai":
+                    models.intersection_update(models_for_provider(provider, settings))
+                discovered = sorted(models)
     except (httpx.HTTPError, RuntimeError, ImportError, OSError, KeyError, ValueError, TypeError):
-        return []
+        discovered = []
+    if discovered:
+        catalogue.put(provider, api_base, "chat", token, discovered)
+    return discovered
 
 
-def embedding_models(provider, settings, endpoint, token):
-    """Use installed model metadata; inspect Ollama capabilities at the selected URL."""
+def embedding_models(provider, settings, endpoint, token, *, refresh: bool = False):
+    """Cache-first embedding discovery; remote/provider probing occurs on miss or refresh."""
+    catalogue = ModelCatalogue()
+    if not refresh:
+        cached = catalogue.get(provider, endpoint, "embedding", token)
+        if cached is not None:
+            return list(cached)
+    discovered: set[str] = set()
+    configured_catalog = getattr(settings, "model_catalog", {}).get(provider, [])
+    discovered.update(str(model).strip() for model in configured_catalog if str(model).strip())
     import httpx
     import litellm
 
@@ -172,4 +190,6 @@ def embedding_models(provider, settings, endpoint, token):
                 found.add(model if model.startswith(route + "/") else f"{route}/{model}")
     if settings.model.startswith(route + "/") and provider != "custom":
         found.add(settings.model)
+    if found:
+        catalogue.put(provider, endpoint, "embedding", token, found)
     return sorted(found)

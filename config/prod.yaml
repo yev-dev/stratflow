@@ -2,18 +2,6 @@
 llm:
   enabled: false
   # Production remains disabled until credentials and governance are approved.
-  model_profiles:
-    github:
-      github_copilot/gpt-5-mini:
-        client_type: budgeted
-        budget_max_calls: 2
-        budget_max_segments: 1
-        budget_min_interval_seconds: 5.0
-    github_proxied:
-      github_copilot/gpt-5-mini:
-        client_type: budgeted
-        budget_max_calls: 2
-        budget_max_segments: 1
-        budget_min_interval_seconds: 5.0
+  model_profiles: {}
 rag:
   top_k: 5

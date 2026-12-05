@@ -24,8 +24,7 @@ LiteLLM's OAuth device sign-in once in a foreground terminal:
 python -c "from litellm.llms.github_copilot.authenticator import Authenticator; Authenticator().get_access_token()"
 ```
 
-Use `provider=github, model=github_copilot/gpt-5.2` for a direct connection
-or `provider=github_proxied` for the same model via local Px.
+Use `provider=github, model=github_copilot/gpt-5.2` for a direct connection.
 Model availability depends on your GitHub Copilot entitlement.
 
 The UI token override is session scoped. If a Copilot OAuth token is provided,

@@ -55,9 +55,11 @@ def main() -> None:
     parser.add_argument("--qdrant-url")
     parser.add_argument("--llm", action="store_true", help="Enable LLM explanation")
     parser.add_argument("--llm-model", help="LiteLLM model, e.g. ollama_chat/llama3.2")
-    parser.add_argument("--provider", choices=["ollama", "openai", "anthropic", "azure", "deepseek", "github", "github_proxied", "custom"])
+    parser.add_argument("--provider", choices=["ollama", "openai", "anthropic", "azure", "deepseek", "github", "custom"])
     parser.add_argument("--list-models", action="store_true",
-                        help="Show installed Ollama chat models")
+                        help="Explicitly refresh and show provider model list")
+    parser.add_argument("--refresh-model-list", action="store_true",
+                        help="Refresh cached chat and embedding model lists")
     parser.add_argument("--llm-api-base", help="LiteLLM provider URL")
     parser.add_argument("--llm-token-env", metavar="ENV_NAME",
                         help="Name of environment variable holding LLM token (not the token itself)")
@@ -182,6 +184,8 @@ def main() -> None:
                         help="Save constructed multi-asset CSV output")
     parser.add_argument("--list-anomaly-templates", action="store_true")
     parser.add_argument("--validate-synthetic-labels", action="store_true")
+    parser.add_argument("--github-login", action="store_true",
+                        help="Run LiteLLM GitHub Copilot OAuth device login once")
     args = parser.parse_args()
     if args.home:
         os.environ["STRATFLOW_HOME"] = str(Path(args.home).expanduser().resolve())
@@ -210,6 +214,11 @@ def main() -> None:
         px_auto_start=args.px_autostart or cfg.llm.px_auto_start,
     ))
     configure_logging(cfg.logging)
+    if args.github_login:
+        from stratflow.clients.provider_auth import github_copilot_login
+        result = github_copilot_login()
+        print(json.dumps(result, indent=2))
+        return
     db_cfg = replace(cfg.database, sqlite_path=args.db_path or cfg.database.sqlite_path)
     market_settings = replace(cfg.market_data,
                               provider=args.market_provider or cfg.market_data.provider)
@@ -371,10 +380,24 @@ def main() -> None:
             raise SystemExit(1)
         return
     if args.list_models:
-        if (args.provider or cfg.llm.provider) != "ollama":
-            parser.error("Live model discovery currently supports Ollama; provide --llm-model")
-        print(json.dumps(list_ollama_models(args.llm_api_base or cfg.llm.api_base or
-                                            "http://localhost:11434"), indent=2))
+        from stratflow.clients.model_catalog import (discover_chat_models,
+                                                     embedding_models)
+        provider = args.provider or cfg.llm.provider
+        chat = discover_chat_models(provider, args.llm_api_base or cfg.llm.api_base,
+                                    llm_token, cfg.llm, refresh=True)
+        embeddings = embedding_models(provider, cfg.embedding,
+                                      args.llm_api_base or cfg.embedding.api_base,
+                                      llm_token, refresh=True)
+        print(json.dumps({"chat": chat, "embedding": embeddings}, indent=2))
+        return
+    if args.refresh_model_list:
+        from stratflow.clients.model_catalog import discover_chat_models, embedding_models
+        provider = args.provider or cfg.llm.provider
+        discover_chat_models(provider, args.llm_api_base or cfg.llm.api_base,
+                             llm_token, cfg.llm, refresh=True)
+        embedding_models(provider, cfg.embedding,
+                         args.llm_api_base or cfg.embedding.api_base,
+                         llm_token, refresh=True)
         return
 
     if (args.list_docs or args.delete_doc or args.ingest or args.ingest_dir or args.ask

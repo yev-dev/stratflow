@@ -1,4 +1,3 @@
-
 # StratFlow — Agentic Quantitative Research & Market-Data Workflows
 
 
@@ -16,6 +15,32 @@ python -m streamlit run dashboard/app.py
 Set personal secrets in `~/stratflow/.env`, or override the LiteLLM credentials
 in the Streamlit sidebar (masked, session-only). The `config/base.yaml`, `dev.yaml`,
 `data.yaml`, `uat.yaml` and `prod.yaml` profiles control defaults and model selection.
+
+### GitHub Copilot authentication
+
+GitHub Copilot models use LiteLLM's Copilot OAuth flow. This is separate from a
+GitHub personal access token (PAT): a `GITHUB_TOKEN` beginning with `github_pat_`
+or `ghp_` can authorize GitHub APIs, but cannot replace the Copilot OAuth login.
+The Copilot OAuth token is cached locally by LiteLLM, normally at
+`~/.config/litellm/github_copilot/access-token`.
+
+Complete the one-time device login before selecting a Copilot model:
+
+```bash
+stratflow --github-login
+```
+
+After LiteLLM prints the device code, open the GitHub authorization page, enter
+the code, and approve the request for the GitHub account that has Copilot access.
+You can also use **Start GitHub Copilot device login** in the dashboard's
+**LLM connection / credentials** controls.
+
+Then refresh the provider model list and select an exact
+`github_copilot/<model-id>` returned for the account. This connection verifies
+GitHub Copilot entitlement and availability; it is not the same as repository or
+GitHub API authorization. Do not add a PAT, password, or OAuth token to YAML.
+Secret values remain in `~/stratflow/.env`, process environment variables, or
+session-only dashboard overrides.
 
 ## Time-Series Construction (new design)
 
@@ -352,6 +377,53 @@ rationale returned as part of the model's answer.
 The construction CLI and dashboard share `LLMContext`. A context restores the previous
 session on exit, including when a provider raises an exception.
 
+## LLM and embedding interaction design
+
+StratFlow separates chat/model operations from embedding operations through
+operation-scoped contexts:
+
+- `LLMContext` owns provider/model selection, the lazy chat client, chat model
+  catalogue, credentials, session ID and LLM traces.
+- `EmbeddingContext` owns provider/model selection, the lazy embedding client,
+  embedding model catalogue, credentials and batch settings.
+- `AIContext` exposes both contexts as `ai.llm` and `ai.embedding` and is the
+  preferred operation boundary for workflows that use either or both.
+
+```mermaid
+flowchart LR
+    UI[Dashboard / CLI / Notebook] --> AI[AIContext]
+    AI --> LLM[LLMContext]
+    AI --> EMB[EmbeddingContext]
+    LLM --> CHAT[Lazy chat client]
+    EMB --> VECTOR[Lazy embedding client]
+    CHAT --> CHATALOG[Chat model catalogue]
+    VECTOR --> EMCATALOG[Embedding model catalogue]
+    CHATALOG --> CACHE[Persistent model cache]
+    EMCATALOG --> CACHE
+```
+
+Contexts are lazy and reused within one operation. `client`/`chat` and
+`embeddings` properties create providers only when first used. Child contexts
+carry the same operation/model settings for worker threads or LangGraph nodes.
+Standalone factory calls remain compatibility fallbacks, but application workflows
+and dashboard tabs should pass contexts instead of rebuilding clients.
+
+```python
+from stratflow.clients.context import AIContext
+from stratflow.clients import LLMRequest
+from stratflow.config import load_app_config
+
+with AIContext.from_config(load_app_config(), origin="service") as ai:
+    response = ai.llm.chat.request(
+        LLMRequest("Summarise the available quality evidence.")
+    )
+    vectors = ai.embedding.embeddings.embed_documents(
+        ["vendor quality", "gap risk"]
+    )
+```
+
+For chat-only legacy integrations:
+
 ```python
 from stratflow.clients.context import LLMContext
 from stratflow.clients import LLMRequest
@@ -360,6 +432,26 @@ from stratflow.config import load_app_config
 with LLMContext(load_app_config()) as ctx:
     response = ctx.chat.request(LLMRequest("Summarise the available quality evidence."))
 ```
+
+### Cache-first model discovery
+
+Provider model lists are activated by `llm.model_catalog` and
+`embedding.model_catalog` in `config/base.yaml`. Environment YAML profiles use
+the same deep-merge mechanism and can override or extend provider lists.
+
+- Normal UI reruns and CLI operations read the configured/cache model list first.
+- A provider is probed only on cache miss or an explicit refresh action.
+- AI Control provides separate chat and embedding refresh buttons.
+- CLI supports explicit model-list refresh and cache-list output.
+- Cache entries are keyed by provider, endpoint, model kind and credential
+  fingerprint; API keys and OAuth credentials are never stored in cache values.
+- If discovery fails, the context keeps the exact configured/model ID and
+  exposes a cache/discovery warning instead of inventing a preferred model.
+
+Provider and model selection remain operation-scoped. Raw market arrays, API
+credentials, hidden reasoning and secrets are not stored in model-cache or
+context state. Numerical services remain authoritative; model and embedding
+outputs are advisory until independently validated and approved.
 
 
 To publish a version, set the same version in `pyproject.toml` and

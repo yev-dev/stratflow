@@ -12,12 +12,17 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 import json
 import logging
+import os
 import re
 from typing import Callable, Iterator
 from uuid import uuid4
 
 _SAFE_STRING = re.compile(r"^[A-Za-z0-9_.:/ -]{1,150}$")
-_TEXT_KEYS = {"model", "provider", "action", "tool", "status", "error_type", "mode"}
+_TEXT_KEYS = {
+    "model", "provider", "action", "tool", "status", "error_type", "mode",
+    "stage", "parse_status", "validation_status", "response_format", "transport",
+    "confidence",
+}
 _NUMERIC_KEYS = {
     "reasoning_tokens", "step", "elapsed_ms", "prompt_chars", "context_chars", "instructions_chars",
     "response_chars", "observation_chars", "input_tokens", "output_tokens",
@@ -60,7 +65,11 @@ class TraceRecorder:
         self.events.append(row)
         if self.listener:
             self.listener(row)
-        logging.getLogger("stratflow.trace").info(json.dumps(row, ensure_ascii=False))
+        serialized = json.dumps(row, ensure_ascii=False)
+        trace_logger = logging.getLogger("stratflow.trace")
+        trace_logger.info(serialized)
+        for handler in trace_logger.handlers:
+            handler.flush()
 
     def to_jsonl(self) -> str:
         return "\n".join(json.dumps(item, ensure_ascii=False) for item in self.events) + "\n"
@@ -89,6 +98,8 @@ def capture_trace(workflow: str, *, listener=None) -> Iterator[TraceRecorder]:
     recorder.record("workflow_started")
     logging.getLogger("stratflow.app").info(
         "LLM workflow started workflow=%s trace_id=%s", workflow, recorder.trace_id)
+    if os.getenv("STRATFLOW_DEBUG_LLM") == "1":
+        print(f"STRATFLOW_TRACE workflow_started workflow={workflow} trace_id={recorder.trace_id}", flush=True)
     try:
         yield recorder
     except BaseException as exc:
@@ -96,10 +107,14 @@ def capture_trace(workflow: str, *, listener=None) -> Iterator[TraceRecorder]:
         logging.getLogger("stratflow.app").warning(
             "LLM workflow failed workflow=%s trace_id=%s error_type=%s",
             workflow, recorder.trace_id, type(exc).__name__)
+        if os.getenv("STRATFLOW_DEBUG_LLM") == "1":
+            print(f"STRATFLOW_TRACE workflow_failed workflow={workflow} trace_id={recorder.trace_id} error_type={type(exc).__name__}", flush=True)
         raise
     else:
         recorder.record("workflow_finished", status="success")
         logging.getLogger("stratflow.app").info(
             "LLM workflow finished workflow=%s trace_id=%s", workflow, recorder.trace_id)
+        if os.getenv("STRATFLOW_DEBUG_LLM") == "1":
+            print(f"STRATFLOW_TRACE workflow_finished workflow={workflow} trace_id={recorder.trace_id} status=success", flush=True)
     finally:
         _active_trace.reset(token)

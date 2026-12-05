@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from time import perf_counter
+import os
 
 from stratflow.monitoring.llm_trace import trace_event
 
@@ -81,8 +82,18 @@ class LLMClient:
                 "\n\n<untrusted_context>\n" + request.context + "\n</untrusted_context>"
             )
         credential = require_credential(
-            self.settings.provider, request.api_token or self.settings.api_token)
+            self.settings.provider,
+            request.api_token or self.settings.api_token,
+            forward_api_token=self.settings.forward_api_token,
+        )
         params = completion_params(self.settings, request, messages, credential)
+        if os.getenv("STRATFLOW_DEBUG_LLM") == "1":
+            print(
+                "STRATFLOW_LLM_REQUEST "
+                f"provider={self.settings.provider} model={self.settings.model} "
+                f"prompt_chars={len(request.prompt)} context_chars={len(request.context)}",
+                flush=True,
+            )
         trace_event("llm_request", model=self.settings.model,
                     prompt_chars=len(request.prompt), context_chars=len(request.context),
                     instructions_chars=len(request.instructions))
@@ -95,6 +106,13 @@ class LLMClient:
             trace_event("llm_error", model=self.settings.model,
                         error_type=type(exc).__name__,
                         elapsed_ms=(perf_counter() - started) * 1000)
+            if os.getenv("STRATFLOW_DEBUG_LLM") == "1":
+                print(
+                    "STRATFLOW_LLM_ERROR "
+                    f"provider={self.settings.provider} model={self.settings.model} "
+                    f"error_type={type(exc).__name__} elapsed_ms={int((perf_counter()-started)*1000)}",
+                    flush=True,
+                )
             raise
         message = answer.choices[0].message
         extracted, actual_model, usage = response_content(
@@ -106,6 +124,15 @@ class LLMClient:
                     elapsed_ms=(perf_counter() - started) * 1000,
                     input_tokens=usage.get("prompt_tokens", 0),
                     output_tokens=usage.get("completion_tokens", 0))
+        if os.getenv("STRATFLOW_DEBUG_LLM") == "1":
+            print(
+                "STRATFLOW_LLM_RESPONSE "
+                f"provider={self.settings.provider} model={actual_model} "
+                f"response_chars={len(str(content))} "
+                f"input_tokens={usage.get('prompt_tokens', 0)} "
+                f"output_tokens={usage.get('completion_tokens', 0)}",
+                flush=True,
+            )
         return LLMResponse(text=str(content), model=actual_model, usage=usage,
                            reasoning_summary=_public_summary(message),
                            raw_text=extracted.raw_text,

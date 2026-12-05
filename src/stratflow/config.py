@@ -85,7 +85,7 @@ GAP_METHODS: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class LLMSettings:
-    provider: Literal["ollama", "openai", "anthropic", "azure", "deepseek", "github", "github_proxied", "custom"] = "ollama"
+    provider: Literal["ollama", "openai", "anthropic", "azure", "deepseek", "github", "custom"] = "ollama"
     model: str = "ollama_chat/llama3.2"
     api_base: str | None = "http://localhost:11434"
     # In-memory override; NEVER put actual tokens in YAML or log output.
@@ -100,7 +100,10 @@ class LLMSettings:
     default_mode: Literal["standard", "single", "batched", "budgeted"] = "standard"
     # provider -> LiteLLM model ID -> settings, merged from base/profile YAML.
     # Never store credentials here; api_token is request/env-scoped.
+    forward_api_token: bool = False
+
     model_profiles: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    model_catalog: dict[str, list[str]] = field(default_factory=dict)
     enabled: bool = False
     timeout: int = 30
     max_tokens: int = 350
@@ -114,7 +117,7 @@ class LLMSettings:
     budget_max_retry_wait_seconds: float = 30.0
 
     def __post_init__(self) -> None:
-        if self.provider not in {"ollama", "openai", "anthropic", "azure", "deepseek", "github", "github_proxied", "custom"}:
+        if self.provider not in {"ollama", "openai", "anthropic", "azure", "deepseek", "github", "custom"}:
             raise ValueError(f"Unsupported LLM provider: {self.provider}")
         if self.proxy_mode not in {"none", "px"}:
             raise ValueError("Proxy mode must be none or px")
@@ -142,15 +145,23 @@ class LLMSettings:
     def _validate_model_profiles(self) -> None:
         """Reject unknown options/secrets and malformed YAML before inference."""
         permitted = {
-            "client_type", "timeout", "max_tokens", "max_context_chars",
-            "batch_context_chars", "budget_max_calls", "budget_max_segments",
-            "budget_min_interval_seconds", "budget_max_retries",
-            "budget_max_retry_wait_seconds",
+            "client_type", "forward_api_token", "timeout", "max_tokens",
+            "max_context_chars", "batch_context_chars", "budget_max_calls",
+            "budget_max_segments", "budget_min_interval_seconds",
+            "budget_max_retries", "budget_max_retry_wait_seconds",
         }
         if not isinstance(self.model_profiles, dict):
             raise ValueError("llm.model_profiles must be a mapping")
+        if not isinstance(self.model_catalog, dict):
+            raise ValueError("llm.model_catalog must be a mapping")
+        for provider, models in self.model_catalog.items():
+            if provider not in {"ollama", "openai", "anthropic", "azure", "deepseek", "github", "custom"}:
+                raise ValueError(f"Unknown provider in llm.model_catalog: {provider}")
+            if not isinstance(models, list) or any(not isinstance(model, str) or not model.strip()
+                                                   for model in models):
+                raise ValueError(f"llm.model_catalog.{provider} must be a list of model IDs")
         for provider, model_map in self.model_profiles.items():
-            if provider not in {"ollama", "openai", "anthropic", "azure", "deepseek", "github", "github_proxied", "custom"}:
+            if provider not in {"ollama", "openai", "anthropic", "azure", "deepseek", "github", "custom"}:
                 raise ValueError(f"Unknown provider in llm.model_profiles: {provider}")
             if not isinstance(model_map, dict):
                 raise ValueError(f"Model entries for {provider} must form a mapping")
@@ -167,6 +178,8 @@ class LLMSettings:
                 if effective:
                     candidate = replace(self, **effective, model_profiles={})
                     del candidate
+                if "forward_api_token" in overrides and not isinstance(overrides["forward_api_token"], bool):
+                    raise ValueError(f"Invalid forward_api_token for {provider}/{model}: expected boolean")
 
     def for_model(self, provider: str | None = None, model: str | None = None) -> "LLMSettings":
         """Choose a registered model's client type and optional numeric limits.
@@ -180,7 +193,7 @@ class LLMSettings:
         by_provider = self.model_profiles.get(chosen_provider, {})
         overrides = by_provider.get(chosen_model, by_provider.get("*", {}))
         values = dict(overrides)
-        chosen_type = values.pop("client_type", self.default_mode)
+        chosen_type = values.pop("client_type", "standard")
         if chosen_type == "single":
             chosen_type = "standard"
         return replace(self, mode=chosen_type, **values)
@@ -190,6 +203,7 @@ class LLMSettings:
 class EmbeddingSettings:
     provider: Literal["litellm"] = "litellm"
     model: str = "ollama/nomic-embed-text"
+    model_catalog: dict[str, list[str]] = field(default_factory=dict)
     api_base: str | None = "http://localhost:11434"
     api_token: str | None = field(default=None, repr=False, compare=False)
     proxy_mode: Literal["none", "px"] = "none"
@@ -197,12 +211,21 @@ class EmbeddingSettings:
     px_upstream_proxy: str | None = None
     px_auto_start: bool = False
     credential_provider: str | None = None
+    forward_api_token: bool | None = None
     batch_size: int = 16
     timeout: int = 60
 
     def __post_init__(self) -> None:
         if self.provider != "litellm":
             raise ValueError(f"Unsupported embedding provider: {self.provider}")
+        if not isinstance(self.model_catalog, dict):
+            raise ValueError("embedding.model_catalog must be a mapping")
+        for provider, models in self.model_catalog.items():
+            if provider not in {"ollama", "openai", "azure", "github", "custom"}:
+                raise ValueError(f"Unknown provider in embedding.model_catalog: {provider}")
+            if not isinstance(models, list) or any(not isinstance(model, str) or not model.strip()
+                                                   for model in models):
+                raise ValueError(f"embedding.model_catalog.{provider} must be a list of model IDs")
         if self.proxy_mode not in {"none", "px"}:
             raise ValueError("Proxy mode must be none or px")
         if self.batch_size < 1 or self.timeout < 1:

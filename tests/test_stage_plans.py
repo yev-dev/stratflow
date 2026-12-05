@@ -232,3 +232,30 @@ def test_custom_gap_method_cutover_is_ready_without_model(tmp_path, monkeypatch)
         assert ready["status"] == "ready"
         assert ready["plan"]["periods"][0]["method"] == "forward_fill"
         assert ready["plan"]["otherwise"] == {"method": "kalman"}
+
+
+def test_markdown_source_recommendation_becomes_ready_plan(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRATFLOW_HOME", str(tmp_path))
+    cfg = load_app_config()
+    cfg = replace(cfg,
+        llm=replace(cfg.llm, enabled=True),
+        construction=replace(cfg.construction, llm_context_enabled=True),
+        database=replace(cfg.database, sqlite_path=str(tmp_path / "markdown-source.db")))
+    days = pd.bdate_range("2025-01-01", periods=60)
+    bloomberg = pd.Series(100 + np.arange(len(days), dtype=float), index=days)
+
+    class MarkdownReply:
+        def request(self, request):
+            return LLMResponse(
+                "# Source Review\n**Recommend for human approval:** `Bloomberg_SIM`",
+                model="github_copilot/test-model",
+            )
+
+    with ConstructionWorkflowService(cfg) as service:
+        rid = service.create_run("EQ", {"Bloomberg_SIM": bloomberg}, mode="llm")
+        preview = propose(service, rid, "Use the best source", client=MarkdownReply())
+        assert preview["status"] == "ready"
+        assert preview["plan"] == {
+            "periods": [],
+            "otherwise": {"source": "Bloomberg_SIM"},
+        }

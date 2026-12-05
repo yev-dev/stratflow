@@ -249,7 +249,10 @@ class ConstructionOrchestrator:
         with scope as ctx:
             try:
                 with capture_trace(f"construction_{stage}", listener=listener) as trace:
+                    trace.record("construction_stage_started", stage=stage, status="entered")
                     result = ConstructionGraphEngine(self.service).invoke(run_id, request)["result"]
+                    trace.record("construction_stage_completed", stage=stage,
+                                 status="success", action=str(result.get("recommendation", "")))
             finally:
                 self.last_trace = trace
                 self.service.store.save_stage_trace(run_id, stage, ctx.session_id, trace)

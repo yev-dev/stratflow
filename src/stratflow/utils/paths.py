@@ -11,7 +11,6 @@ TOKEN_ENV_NAMES = {
     "azure": ("AZURE_API_KEY", "AZURE_OPENAI_API_KEY"),
     "deepseek": ("DEEPSEEK_TOKEN", "DEEPSEEK_API_KEY"),
     "github": ("GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN"),
-    "github_proxied": ("GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN"),
     "custom": ("STRATFLOW_CUSTOM_TOKEN",),
 }
 
@@ -26,10 +25,11 @@ class AppPaths:
     logs: Path
     uploads: Path
     documents: Path
+    cache: Path
     env_file: Path
 
     def ensure(self) -> "AppPaths":
-        for directory in (self.home, self.data, self.reports, self.logs, self.uploads, self.documents):
+        for directory in (self.home, self.data, self.reports, self.logs, self.uploads, self.documents, self.cache):
             directory.mkdir(parents=True, exist_ok=True)
         return self
 
@@ -40,7 +40,7 @@ def resolve_app_paths(home: str | Path | None = None, *, create: bool = False) -
     root = root.expanduser().resolve()
     result = AppPaths(
         home=root, data=root / "data", reports=root / "reports", logs=root / "logs",
-        uploads=root / "uploads", documents=root / "documents",
+        uploads=root / "uploads", documents=root / "documents", cache=root / "cache",
         env_file=root / ".env",
     )
     return result.ensure() if create else result

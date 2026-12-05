@@ -17,7 +17,10 @@ from stratflow.clients.llm import LLMClient, LLMRequest
 from stratflow.config import AppConfig, GAP_METHODS
 from stratflow.processor.prompts import strategy_instruction
 from stratflow.monitoring.llm_trace import trace_event
-from stratflow.services.llm_responses import parse_normalized_json
+from stratflow.services.llm_responses import (
+    parse_normalized_json,
+    parse_construction_markdown,
+)
 
 
 @dataclass(frozen=True)
@@ -212,6 +215,9 @@ class ConstructionLLMStageWorkflow:
         calls = []
 
         def reason(state: dict) -> dict:
+            trace_event("construction_llm_turn", stage=stage,
+                        step=state["steps"] + 1, tool_count=len(tools),
+                        response_format="structured_json")
             history = "\n".join(f"Tool: {n}\nResult: {v}" for n, v in reversed(state["observations"]))
             used_tools = {name for name, _ in state["observations"]}
             remaining_tools = [name for name in allowed_tools if name not in used_tools]
@@ -238,17 +244,33 @@ class ConstructionLLMStageWorkflow:
                 context=(history + "\n" + context)[:self.config.llm.max_context_chars],
                 instructions=turn_instructions,
                 api_token=self.config.llm.api_token,
-                response_format=_react_response_format(
-                    allowed_tools, allowed,
-                    final_only=bool(state["observations"]),
+                response_format=(
+                    {"type": "json_object"}
+                    if self.config.llm.provider == "github"
+                    else _react_response_format(
+                        allowed_tools, allowed,
+                        final_only=bool(state["observations"]),
+                    )
                 ),
             ))
             try:
                 parsed = parse_normalized_json(reply.text)
-            except (ValueError, TypeError) as exc:
-                raise ValueError(
-                    f"Provider response could not be normalized as JSON: {type(exc).__name__}; raw retained"
-                ) from exc
+            except (ValueError, TypeError):
+                try:
+                    parsed = parse_construction_markdown(reply.text, allowed)
+                except (ValueError, TypeError) as markdown_exc:
+                    trace_event("construction_llm_parse_failed", stage=stage,
+                                parse_status="invalid_json_and_markdown",
+                                error_type=type(markdown_exc).__name__,
+                                response_chars=len(reply.text))
+                    raise ValueError(
+                        "Provider response was neither valid JSON nor one allowlisted Markdown recommendation"
+                    ) from markdown_exc
+                trace_event("construction_llm_parse_succeeded", stage=stage,
+                            parse_status="bounded_markdown", response_chars=len(reply.text))
+            else:
+                trace_event("construction_llm_parse_succeeded", stage=stage,
+                            parse_status="valid_json", response_chars=len(reply.text))
             action = parsed.get("action")
             usage = getattr(reply, "usage", {}) or {}
             details = usage.get("completion_tokens_details") or {}
@@ -264,8 +286,12 @@ class ConstructionLLMStageWorkflow:
                           "reasoning_tokens": details.get("reasoning_tokens")})
 
             if action not in (*tools, "final"):
+                trace_event("construction_llm_action_rejected", stage=stage,
+                            validation_status="unapproved_action")
                 raise ValueError("LLM attempted an unapproved tool/action")
             if action != "final" and action in used_tools:
+                trace_event("construction_llm_action_rejected", stage=stage,
+                            validation_status="repeated_action", action=action)
                 raise ValueError("LLM attempted to repeat an already completed read-only tool")
             trace_event("construction_llm_action", stage=stage, action=action,
                         model=self.config.llm.model)
@@ -317,15 +343,23 @@ class ConstructionLLMStageWorkflow:
         decision = final_state["answer"]
         picked = decision.get("recommendation", "")
         if not isinstance(picked, str) or picked not in allowed:
+            trace_event("construction_llm_final_rejected", stage=stage,
+                        validation_status="recommendation_not_allowed")
             raise ValueError("LLM recommendation is not a registered source or allowed method")
         rationale = decision.get("rationale", "")
         if not isinstance(rationale, str) or not rationale.strip():
+            trace_event("construction_llm_final_rejected", stage=stage,
+                        validation_status="missing_rationale")
             raise ValueError("LLM final recommendation requires a rationale")
         confidence = decision.get("confidence", "low")
         if confidence not in {"low", "medium", "high"}:
+            trace_event("construction_llm_final_rejected", stage=stage,
+                        validation_status="invalid_confidence")
             raise ValueError("Unsupported LLM confidence label")
         flags = decision.get("risk_flags", [])
         if not isinstance(flags, list) or any(not isinstance(x, str) for x in flags):
+            trace_event("construction_llm_final_rejected", stage=stage,
+                        validation_status="invalid_risk_flags")
             raise ValueError("risk_flags must be an array of strings")
         next_stage = str(decision.get("next_stage") or (
             "source_approval" if stage == "source_selection"
@@ -335,7 +369,12 @@ class ConstructionLLMStageWorkflow:
             if stage == "source_selection"
             else "Build the candidate and review it before final approval"))
         if len(next_stage) > 80 or len(human_action) > 500:
+            trace_event("construction_llm_final_rejected", stage=stage,
+                        validation_status="handoff_too_long")
             raise ValueError("Next-stage handoff is too long")
+        trace_event("construction_llm_final_accepted", stage=stage,
+                    validation_status="valid", action="final",
+                    confidence=str(confidence))
         return StageAdvice(
             stage=stage, recommendation=picked, rationale=rationale[:2000],
             confidence=confidence, risk_flags=tuple(x[:250] for x in flags[:12]),

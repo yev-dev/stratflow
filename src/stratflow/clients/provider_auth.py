@@ -24,7 +24,7 @@ from dotenv import dotenv_values
 from stratflow.utils.paths import TOKEN_ENV_NAMES, resolve_app_paths
 from stratflow.monitoring.llm_trace import trace_event
 
-PROVIDERS = ("ollama", "openai", "anthropic", "azure", "deepseek", "github", "github_proxied", "custom")
+PROVIDERS = ("ollama", "openai", "anthropic", "azure", "deepseek", "github", "custom")
 
 # Proxy environment variables are process-global. Serialize every in-process
 # LiteLLM call here (even direct calls), restoring the previous environment.
@@ -39,12 +39,8 @@ def credential_for(provider: str, override: str | None = None) -> str | None:
     if override and override.strip():
         return override.strip()
     names = TOKEN_ENV_NAMES.get(provider, ())
-    for name in names:
-        val = os.environ.get(name, "").strip()
-        if val:
-            return val
     # A user-level credential is stable across checkouts and wins over a
-    # repository-local development credential.
+    # process environment, while workspace .env is last.
     candidates = [resolve_app_paths().env_file]
     workspace_file = Path.cwd() / ".env"
     if workspace_file != candidates[0] and (Path.cwd() / "pyproject.toml").is_file():
@@ -57,17 +53,24 @@ def credential_for(provider: str, override: str | None = None) -> str | None:
             val = (values.get(name) or "").strip()
             if val:
                 return val
+    for name in names:
+        val = os.environ.get(name, "").strip()
+        if val:
+            return val
+    workspace_file = Path.cwd() / ".env"
+    if workspace_file.is_file():
+        values = dotenv_values(workspace_file)
+        for name in names:
+            val = (values.get(name) or "").strip()
+            if val:
+                return val
     return None
 
 
-def require_credential(provider: str, override: str | None = None) -> str | None:
+def require_credential(provider: str, override: str | None = None,
+                       forward_api_token: bool | None = None) -> str | None:
+    """Resolve credentials independently of api_key forwarding policy."""
     token = credential_for(provider, override)
-    # LiteLLM's GitHub Copilot authenticator uses its own OAuth login and
-    # persisted token, so an explicit GITHUB_TOKEN is optional.
-    if provider not in {"ollama", "github", "github_proxied", "github_copilot"} and not token:
-        names = ", ".join(TOKEN_ENV_NAMES.get(provider, ("STRATFLOW_CUSTOM_TOKEN",)))
-        raise ValueError(f"Missing {provider} credentials. Configure {names} in ~/stratflow/.env "
-                         "or use the masked token override in the dashboard.")
     return token
 
 
@@ -148,7 +151,7 @@ def ensure_px_running(*, local_url: str, upstream_proxy: str | None, auto_start:
 def proxy_url_for(settings) -> str | None:
     if settings.provider == "github":
         return None
-    if settings.provider != "github_proxied" and settings.proxy_mode != "px":
+    if settings.proxy_mode != "px":
         return None
     return ensure_px_running(local_url=settings.px_local_url,
                              upstream_proxy=settings.px_upstream_proxy,
@@ -168,7 +171,7 @@ def litellm_transport(settings, *, github_token: str | None = None):
     This changes process-wide environment variables, so calls are serialized.
     For a multi-user server, use fixed-identity processes or worker isolation.
     """
-    github = (settings.provider in {"github", "github_proxied"} or
+    github = (settings.provider == "github" or
               getattr(settings, "model", "").startswith("github_copilot/"))
     with _PROXY_LOCK:
         url = proxy_url_for(settings)
@@ -176,15 +179,17 @@ def litellm_transport(settings, *, github_token: str | None = None):
                  "NO_PROXY", "no_proxy", "GITHUB_COPILOT_TOKEN_DIR", "GITHUB_COPILOT_ACCESS_TOKEN_FILE")
         previous = {name: os.environ.get(name) for name in names}
         from contextlib import nullcontext
+        oauth_token = (github_token if github and github_token
+                       and github_credential_kind(github_token) == "copilot_oauth" else None)
         temp = (TemporaryDirectory(prefix="stratflow_copilot_")
-                if github and github_token else nullcontext(None))
+                if oauth_token else nullcontext(None))
         try:
             with temp as token_dir:
                 if token_dir:
                     directory = Path(token_dir)
                     directory.chmod(0o700)
                     token_file = directory / "access-token"
-                    token_file.write_text(github_token.strip(), encoding="utf-8")
+                    token_file.write_text(oauth_token.strip(), encoding="utf-8")
                     token_file.chmod(0o600)
                     os.environ["GITHUB_COPILOT_TOKEN_DIR"] = token_dir
                     os.environ["GITHUB_COPILOT_ACCESS_TOKEN_FILE"] = token_file.name
@@ -201,3 +206,57 @@ def litellm_transport(settings, *, github_token: str | None = None):
                     os.environ.pop(name, None)
                 else:
                     os.environ[name] = old
+
+
+def github_copilot_status(token: str | None = None) -> dict:
+    """Return non-secret GitHub Copilot login/cache status."""
+    if token and token.strip():
+        kind = github_credential_kind(token)
+        if kind != "copilot_oauth":
+            token = None
+    try:
+        from litellm.llms.github_copilot.authenticator import Authenticator
+        auth = Authenticator()
+        access_token_file = Path(auth.access_token_file)
+        return {
+            "logged_in": access_token_file.is_file() and access_token_file.stat().st_size > 0,
+            "access_token_file": str(access_token_file),
+        }
+    except Exception as exc:
+        return {"logged_in": False, "access_token_file": "", "error_type": type(exc).__name__}
+
+
+def github_copilot_login(token: str | None = None) -> dict:
+    """Run LiteLLM's foreground OAuth device flow once and return safe status."""
+    if token and token.strip():
+        kind = github_credential_kind(token)
+        if kind == "copilot_oauth":
+            return {"logged_in": True, "credential_source": "copilot_oauth", "action": "token_ready"}
+        if kind in {"github_pat", "github_token"}:
+            token = None
+    try:
+        from litellm.llms.github_copilot.authenticator import Authenticator
+        auth = Authenticator()
+        auth.get_access_token()
+        status = github_copilot_status()
+        status["action"] = "device_login_completed"
+        return status
+    except Exception as exc:
+        return {
+            "logged_in": False,
+            "access_token_file": "",
+            "action": "device_login_failed",
+            "error_type": type(exc).__name__,
+        }
+
+
+def github_credential_kind(token: str | None) -> str:
+    """Classify credentials without exposing values or normalizing GitHub PATs."""
+    if not token:
+        return "none"
+    value = token.strip()
+    if value.startswith("github_pat_"):
+        return "github_pat"
+    if value.startswith("ghp_") or value.startswith("gho_"):
+        return "github_token"
+    return "copilot_oauth"

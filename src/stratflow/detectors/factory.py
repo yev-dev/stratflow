@@ -18,13 +18,18 @@ def create_detector(config: Settings, store: VectorStore | None = None) -> Anoma
     if config.detector == "vector":
         embedding_client = None
         if config.vector_embedding_mode == "litellm":
-            from stratflow.clients.factory import create_embedding_client
-            from stratflow.config import EmbeddingSettings
-            from stratflow.clients.context import LLMContext
-            ctx = LLMContext.current()
-            embedding_client = ctx.embeddings if ctx else create_embedding_client(EmbeddingSettings(
-                model=config.embedding_model, api_base=config.embedding_api_base
-            ))
+             from stratflow.clients.factory import create_embedding_client
+             from stratflow.config import EmbeddingSettings
+             from stratflow.clients.context import LLMContext
+             from stratflow.clients.context import EmbeddingContext
+             ctx = LLMContext.current()
+             embedding_ctx = EmbeddingContext.current()
+             embedding_client = (embedding_ctx.embeddings if embedding_ctx
+                                 else ctx.embeddings if ctx
+                                 else create_embedding_client(EmbeddingSettings(
+                                    model=config.embedding_model,
+                                    api_base=config.embedding_api_base,
+                                )))
         return VectorSimilarityDetector(
             store=store or create_vector_store(config),
             window_size=config.window_size,

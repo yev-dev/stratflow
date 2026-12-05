@@ -24,7 +24,6 @@ def test_env_token_provider_mapping(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "github-from-env")
     assert credential_for("deepseek") == "key-from-env"
     assert credential_for("github") == "github-from-env"
-    assert credential_for("github_proxied") == "github-from-env"
     assert credential_for("deepseek", "override-value") == "override-value"
 
 
@@ -83,8 +82,7 @@ def test_switch_provider_does_not_reuse_prior_secret():
 def test_github_direct_and_proxied_use_litellm(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "synthetic-copilot-oauth")
     import stratflow.clients.provider_auth as auth
-    monkeypatch.setattr(auth, "proxy_url_for", lambda settings:
-                        "http://127.0.0.1:3128" if settings.provider == "github_proxied" else None)
+    monkeypatch.setattr(auth, "proxy_url_for", lambda settings: None)
     seen = []
 
     def completion(**params):
@@ -94,9 +92,10 @@ def test_github_direct_and_proxied_use_litellm(monkeypatch):
         seen.append((params["model"], params.get("api_key"), os.environ.get("HTTPS_PROXY")))
         return _answer()
 
-    for provider in ("github", "github_proxied"):
+    for provider in ("github",):
         for mode in ("single", "batched", "budgeted"):
-            s = replace(configure_llm(LLMSettings(), provider=provider), mode=mode,
+            s = replace(configure_llm(LLMSettings(), provider=provider,
+                                      model="github_copilot/gpt-5-mini"), mode=mode,
                         budget_min_interval_seconds=0)
             client = create_llm_client(s, completion_fn=completion)
             assert client.request(LLMRequest("Assess risk")).text == "MODEL ANSWER"
@@ -115,7 +114,8 @@ def test_github_oauth_login_without_explicit_token(monkeypatch):
     def call(**params):
         seen.append(params)
         return _answer()
-    s = configure_llm(LLMSettings(), provider="github")
+    s = configure_llm(LLMSettings(), provider="github",
+                      model="github_copilot/gpt-5-mini")
     assert create_llm_client(s, completion_fn=call).request(LLMRequest("Q")).text == "MODEL ANSWER"
     assert seen[0]["model"].startswith("github_copilot/")
     assert "api_key" not in seen[0]
@@ -131,7 +131,8 @@ def test_request_token_is_temporary_and_takes_precedence(monkeypatch):
         assert not (saved_path.stat().st_mode & 0o077)
         assert not ((saved_path / "access-token").stat().st_mode & 0o077)
         return _answer()
-    s = configure_llm(LLMSettings(), provider="github")
+    s = configure_llm(LLMSettings(), provider="github",
+                      model="github_copilot/gpt-5-mini")
     create_llm_client(s, completion_fn=completion).request(LLMRequest("Q", api_token="request-override"))
     assert saved_path is not None and not saved_path.exists()
 
@@ -194,9 +195,8 @@ def test_github_copilot_is_not_legacy_litellm_provider():
     ("anthropic", "anthropic/claude-sonnet-4-5", True),
     ("azure", "azure/gpt-4o-mini", True),
     ("deepseek", "deepseek/deepseek-chat", True),
-    ("custom", "openai/custom-model", True),
+    ("custom", "custom/custom-model", True),
     ("github", "github_copilot/gpt-5-mini", False),
-    ("github_proxied", "github_copilot/gpt-5-mini", False),
 ])
 def test_litellm_factory_uses_shared_provider_adapter(monkeypatch, provider, model,
                                                      uses_api_key):
@@ -208,7 +208,8 @@ def test_litellm_factory_uses_shared_provider_adapter(monkeypatch, provider, mod
         return _answer()
 
     monkeypatch.setattr("stratflow.clients.provider_auth.proxy_url_for", lambda _settings: None)
-    settings = configure_llm(LLMSettings(), provider=provider, model=model,
+    base = load_app_config(profile="dev").llm
+    settings = configure_llm(base, provider=provider, model=model,
                              api_token=token, api_base=None)
     client = create_llm_client(settings, completion_fn=completion)
     assert client.request(LLMRequest("Q")).text == "MODEL ANSWER"
@@ -328,3 +329,21 @@ def test_ollama_never_forwards_optional_api_key():
         model="ollama_chat/llama3.2", api_base="http://localhost:11434")
     create_llm_client(settings, completion_fn=completion).request(LLMRequest("Q"))
     assert "api_key" not in captured
+
+
+def test_github_profile_false_still_uses_oauth_transport(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-copilot-oauth")
+    seen = {}
+
+    def completion(**params):
+        seen.update(params)
+        assert Path(os.environ["GITHUB_COPILOT_TOKEN_DIR"], "access-token").read_text() == "synthetic-copilot-oauth"
+        return _answer()
+
+    base = load_app_config(profile="dev").llm
+    settings = configure_llm(base, provider="github",
+                             model="github_copilot/claude-haiku-4.5",
+                             api_token="synthetic-copilot-oauth", api_base=None)
+    assert settings.forward_api_token is False
+    create_llm_client(settings, completion_fn=completion).request(LLMRequest("Q"))
+    assert "api_key" not in seen

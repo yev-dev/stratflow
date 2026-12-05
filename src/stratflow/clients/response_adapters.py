@@ -83,7 +83,6 @@ class ResponseAdapterFactory:
         "anthropic": AnthropicResponseAdapter,
         "azure": AzureResponseAdapter,
         "github": GitHubResponseAdapter,
-        "github_proxied": GitHubResponseAdapter,
         "custom": ContentResponseAdapter,
     }
 

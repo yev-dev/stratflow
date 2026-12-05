@@ -15,7 +15,11 @@ from stratflow.clients.llm import LLMRequest
 from stratflow.config import DEFAULT_LLM_CONFIG_DIR, GAP_METHODS
 from stratflow.gap_filling import create_gap_filler
 from stratflow.processor.prompts import strategy_instruction
-from stratflow.services.llm_responses import normalize_response, parse_normalized_json
+from stratflow.services.llm_responses import (
+    normalize_response,
+    parse_normalized_json,
+    parse_construction_markdown,
+)
 from stratflow.utils.analyst import current_analyst
 
 SOURCE = "awaiting_source_selection"
@@ -356,8 +360,18 @@ def propose(service, run_id, instruction, *, allow_lookahead=False, client=None)
             request["adapter_raw_response"] = str(getattr(reply, "raw_text", "") or reply.text)
             request["extraction_warning"] = str(getattr(reply, "extraction_warning", ""))
             request["llm_response"] = request["raw_response"]
-            plan = parse_normalized_json(reply.text)
-            request["normalized_response"] = plan
+            try:
+                plan = parse_normalized_json(reply.text)
+            except json.JSONDecodeError:
+                if run["stage"] == SOURCE:
+                    allowed = [str(row["source"]) for row in run["candidates"]]
+                    markdown = parse_construction_markdown(reply.text, allowed)
+                    plan = {
+                        "periods": [],
+                        "otherwise": {"source": markdown["recommendation"]},
+                    }
+                else:
+                    raise
         if "question" in plan:
             raise ValueError(str(plan["question"]))
         if run["stage"] == FINAL:

@@ -6,7 +6,7 @@ these ports without changing the portable ``document_intelligence`` package.
 """
 from __future__ import annotations
 from dataclasses import replace
-from typing import Any, Sequence
+from typing import Sequence
 
 from document_intelligence import (Answer, DocumentInput, DocumentIntelligenceService,
                                    Evidence, Question)
@@ -26,7 +26,11 @@ class StratFlowDocumentRepository:
     def _embedding(self, model: str):
         from stratflow.clients import create_embedding_client
         from stratflow.clients.context import LLMContext
+        from stratflow.clients.context import EmbeddingContext
         ctx = LLMContext.current()
+        embedding_ctx = EmbeddingContext.current()
+        if embedding_ctx and model == embedding_ctx.model:
+            return embedding_ctx.embeddings
         if ctx and ctx.config.embedding is self.config.embedding and model == self.config.embedding.model:
             return ctx.embeddings
         return create_embedding_client(replace(self.config.embedding, model=model))

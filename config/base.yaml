@@ -23,7 +23,21 @@ anomaly:
 
 llm:
   provider: ollama
-  # GitHub and github_proxied use LiteLLM github_copilot/MODEL with OAuth login.
+  model_catalog:
+    ollama:
+      - ollama_chat/llama3.2
+    openai:
+      - openai/gpt-4o-mini
+    anthropic:
+      - anthropic/claude-sonnet-4-5
+    azure:
+      - azure/gpt-4o-mini
+    deepseek:
+      - deepseek/deepseek-chat
+    github:
+      []
+    custom: []
+  # GitHub uses LiteLLM github_copilot/MODEL with OAuth login.
   # DeepSeek uses provider deepseek with DEEPSEEK_TOKEN from ~/stratflow/.env.
   # Tokens are intentionally NOT stored in this file.
   proxy_mode: none   # none | px
@@ -41,30 +55,43 @@ llm:
   # Profile YAML (dev/data/uat/prod) deep-merges these entries.
   model_profiles:
     ollama:
+      "*":
+        forward_api_token: false
       ollama_chat/llama3.2:
         client_type: standard  # one LiteLLM call; no stratflow rate/call cap
+        forward_api_token: false
     deepseek:
+      "*":
+        forward_api_token: true
       deepseek/deepseek-chat:
         client_type: budgeted
+        forward_api_token: true
         budget_max_calls: 5
         budget_min_interval_seconds: 3.0
-    github:
-      github_copilot/gpt-5-mini:
-        client_type: budgeted
-        budget_max_calls: 4
-    github_proxied:
-      github_copilot/gpt-5-mini:
-        client_type: budgeted
-        budget_max_calls: 4
     openai:
+      "*":
+        forward_api_token: true
       openai/gpt-4o-mini:
         client_type: batched
+        forward_api_token: true
     anthropic:
+      "*":
+        forward_api_token: true
       anthropic/claude-sonnet-4-5:
         client_type: budgeted
+        forward_api_token: true
     azure:
+      "*":
+        forward_api_token: true
       azure/gpt-4o-mini:
         client_type: budgeted
+        forward_api_token: true
+    custom:
+      "*":
+        forward_api_token: true
+    github:
+      "*":
+        forward_api_token: false
   timeout: 30
   max_tokens: 350
   max_context_chars: 12000
@@ -79,9 +106,18 @@ llm:
 embedding:
   provider: litellm
   model: ollama/nomic-embed-text
+  forward_api_token: false
   api_base: http://localhost:11434
   batch_size: 16
   timeout: 60
+  model_catalog:
+    ollama:
+      - ollama/nomic-embed-text
+    openai:
+      - openai/text-embedding-3-small
+    azure: []
+    github: []
+    custom: []
 
 gap_filling:
   enabled: false

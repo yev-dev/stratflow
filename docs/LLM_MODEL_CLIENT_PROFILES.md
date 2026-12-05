@@ -32,12 +32,9 @@ llm:
     github:
       github_copilot/gpt-5.2:
         client_type: budgeted
-    github_proxied:
-      github_copilot/gpt-5.2:
-        client_type: budgeted
 ```
 
-Each entry is addressed by **provider + exact LiteLLM model ID** (GitHub direct and proxied can use the same model ID but different types). In addition to `client_type`, a model entry may override `timeout`, `max_tokens`, `max_context_chars`, `batch_context_chars`, `budget_max_calls`, `budget_max_segments`, `budget_min_interval_seconds`, `budget_max_retries`, and `budget_max_retry_wait_seconds`.
+Each entry is addressed by **provider + exact LiteLLM model ID**. In addition to `client_type`, a model entry may override `timeout`, `max_tokens`, `max_context_chars`, `batch_context_chars`, `budget_max_calls`, `budget_max_segments`, `budget_min_interval_seconds`, `budget_max_retries`, and `budget_max_retry_wait_seconds`.
 
 No API tokens may be included. Keep `DEEPSEEK_TOKEN`, `GITHUB_TOKEN`, etc. in `~/stratflow/.env` or supply them as temporary UI/CLI request overrides.
 

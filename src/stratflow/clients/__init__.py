@@ -6,6 +6,7 @@ from .llm import BatchedLLMClient, LLMClient, LLMRequest, LLMResponse
 from .budgeted import BudgetedLLMClient
 from .provider_auth import credential_for, PROVIDERS
 from .models import configure_llm, list_ollama_models, ollama_chat_model
+from .context import AIContext, EmbeddingContext, LLMContext
 
 __all__ = [
     "BatchedLLMClient",
@@ -22,4 +23,7 @@ __all__ = [
     "create_llm_client",
     "list_ollama_models",
     "ollama_chat_model",
+    "LLMContext",
+    "EmbeddingContext",
+    "AIContext",
 ]

@@ -53,14 +53,18 @@ class LiteLLMEmbeddingClient(EmbeddingClient):
             model_prefix = self.settings.model.split("/", 1)[0]
             provider = "ollama" if model_prefix in {"ollama", "ollama_chat"} else model_prefix
             provider = self.settings.credential_provider or provider
-            github = provider in {"github", "github_copilot", "github_proxied"}
+            github = provider in {"github", "github_copilot"}
             if provider == "github_copilot":
                 provider = "github"
             # GitHub Copilot embedding support depends on subscription/model;
             # keep the default embedding provider independent (Ollama).
 
-            credential = require_credential(provider, self.settings.api_token)
-            if credential and not github:
+            credential = require_credential(
+                provider,
+                self.settings.api_token,
+                forward_api_token=self.settings.forward_api_token,
+            )
+            if credential and not github and self.settings.forward_api_token is True:
                 params["api_key"] = credential
             with litellm_transport(self.settings, github_token=credential if github else None):
                 response = call(**params)

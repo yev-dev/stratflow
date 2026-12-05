@@ -38,18 +38,6 @@ def list_ollama_models(
     return sorted({ollama_chat_model(value) for value in names if value})
 
 
-_DEFAULT_MODELS = {
-    "ollama": "ollama_chat/llama3.2",
-    "openai": "openai/gpt-4o-mini",
-    "anthropic": "anthropic/claude-sonnet-4-5",
-    "azure": "azure/gpt-4o-mini",
-    "deepseek": "deepseek/deepseek-chat",
-    "github": "github_copilot/gpt-5-mini",
-    "github_proxied": "github_copilot/gpt-5-mini",
-    "custom": "openai/custom-model",
-}
-
-
 def configure_llm(
     base: LLMSettings, *, provider: str | None = None,
     model: str | None = None, api_base: str | None = None,
@@ -68,28 +56,34 @@ def configure_llm(
     if model and model.strip():
         selected_model = model.strip()
     elif chosen != base.provider:
-        selected_model = _DEFAULT_MODELS[chosen]
+        configured_models = base.model_catalog.get(chosen, [])
+        if configured_models:
+            selected_model = configured_models[0]
+        else:
+            selected_model = base.model
     else:
         selected_model = base.model
     if chosen == "ollama":
         selected_model = ollama_chat_model(selected_model)
-    elif chosen in {"github", "github_proxied"}:
+    elif chosen == "github":
         if not selected_model.startswith("github_copilot/"):
-            raise ValueError("GitHub requires a LiteLLM github_copilot/MODEL ID")
-    elif chosen != "custom":
+            raise ValueError(
+                "GitHub requires an exact LiteLLM github_copilot/MODEL ID "
+                "from the account catalogue or explicit selection"
+            )
+    else:
         prefix = {"azure": "azure"}.get(chosen, chosen)
         if not selected_model.startswith(prefix + "/"):
             raise ValueError(f"Model for {chosen} must start with {prefix}/")
-    if chosen in {"github", "github_proxied"} and api_base:
+    if chosen == "github" and api_base:
         raise ValueError("For GitHub Copilot configure GITHUB_COPILOT_API_BASE in .env")
     selected_base = api_base if api_base is not None else (
-        base.api_base if chosen == base.provider and chosen not in {"github", "github_proxied"} else None)
+        base.api_base if chosen == base.provider and chosen != "github" else None)
     configured = replace(base, provider=chosen, model=selected_model,
                    api_base=selected_base,
                    api_token=(api_token if api_token else
                               base.api_token if chosen == base.provider else None),
-                   proxy_mode=("px" if chosen == "github_proxied" else
-                               "none" if chosen == "github" else
+                   proxy_mode=("none" if chosen == "github" else
                                proxy_mode or (base.proxy_mode if chosen == base.provider
                                               else "none")),
                    px_local_url=px_local_url or base.px_local_url,
@@ -97,6 +91,4 @@ def configure_llm(
                    px_auto_start=(px_auto_start if px_auto_start is not None
                                   else base.px_auto_start),
                    enabled=True)
-    if chosen != base.provider or selected_model != base.model:
-        return configured.for_model()
-    return configured
+    return configured.for_model() if chosen != base.provider or selected_model != base.model else configured

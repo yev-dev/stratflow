@@ -242,7 +242,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--llm", action="store_true", help="Optional LiteLLM explanation")
     parser.add_argument("--provider", choices=["ollama", "openai", "anthropic", "azure",
-                                                 "deepseek", "github", "github_proxied", "custom"])
+                                                 "deepseek", "github", "custom"])
     parser.add_argument("--model", help="LiteLLM model route")
     parser.add_argument("--api-base", help="Provider endpoint URL")
     parser.add_argument("--validate-synthetic-labels", action="store_true")

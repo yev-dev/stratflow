@@ -5,7 +5,7 @@ property when on_change='rerun', allowing lazy execution of only the active tab.
 """
 from uuid import uuid4
 import streamlit as st
-from stratflow.clients.context import LLMContext
+from stratflow.clients.context import LLMContext, AIContext
 
 from stratflow.config import load_app_config
 from stratflow.utils.logging import configure_logging
@@ -27,7 +27,6 @@ PAGES = {
 }
 
 st.set_page_config(page_title="StratFlow", page_icon="📈", layout="wide")
-st.title("StratFlow")
 st.caption("Unified Production & Research Workspace · governed data · AI agents · analytics")
 try:
     settings = load_app_config()
@@ -39,7 +38,7 @@ def _prepare_workspace(db_path: str, _settings):
     return bootstrap_workspace(_settings)
 
 _prepare_workspace(settings.database.sqlite_path, settings)
-configure_logging(settings.logging)
+configure_logging(settings)
 settings = render_left_panel(settings)
 
 allowed = list(settings.dashboard.enabled_tabs)
@@ -56,8 +55,11 @@ for name, tab in zip(allowed, workspaces):
                 active_tab=name,
                 activation_confirmed=True,
             )
-            with context:
-                PAGES[name](context)
+            ai_context = AIContext.from_config(context.config,
+                session_id=context.session_id, origin="ui",
+                active_tab=name, activation_confirmed=True)
+            with ai_context:
+                PAGES[name](ai_context.llm)
 st.caption("Research prototype. Validate detected events and imputed ticks with independent source data.")
 st.divider()
 render_llm_trace_panel(settings)
